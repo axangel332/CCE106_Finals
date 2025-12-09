@@ -1,0 +1,46 @@
+{
+  "project_info": {
+    "project_number": "114876485147",
+    "project_id": "agrilink-3103c",
+    "storage_bucket": "agrilink-3103c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:114876485147:android:95778579392da3513072be",
+        "android_client_info": {
+          "package_name": "com.example.agriculture_test"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "114876485147-knhfr49i6i2b9kuh3bp2e2v92e6hd5co.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCrGsqG7BRaRp6oewaOvH0U3XmRM5gqXv0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "114876485147-knhfr49i6i2b9kuh3bp2e2v92e6hd5co.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "114876485147-t6k0dsi5gkd4lmhok7a1nbs10get70a0.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.agricultureTest"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
