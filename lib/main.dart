@@ -1,6 +1,10 @@
+import 'package:agriculture_test/providers/checkout_provider.dart';
+import 'package:agriculture_test/screens/checkout_screen.dart';
 import 'package:agriculture_test/screens/home_screen1.dart';
 import 'package:agriculture_test/screens/landing_screen.dart';
 import 'package:agriculture_test/screens/admin_dashboard.dart';
+import 'package:agriculture_test/screens/address_form_screen.dart';
+import 'package:agriculture_test/screens/order_confirmation_screen.dart';
 import 'package:agriculture_test/services/auth/login_screen.dart';
 import 'package:agriculture_test/services/auth/register_screen.dart';
 import 'package:agriculture_test/services/chat_service.dart';
@@ -38,6 +42,7 @@ class AgricultureApp extends StatelessWidget {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => CartProvider()),
+        ChangeNotifierProvider(create: (_) => CheckoutProvider()),
         Provider(create: (_) => AuthService()),
         Provider(create: (_) => FirestoreService()),
         Provider(create: (_) => CloudinaryService()),
@@ -50,8 +55,7 @@ class AgricultureApp extends StatelessWidget {
           primarySwatch: Colors.green,
           useMaterial3: true,
         ),
-        home:
-            const AuthGuard(), // Use auth guard instead of direct StreamBuilder
+        home: const AuthGuard(),
         routes: {
           '/home': (context) => const HomeScreen(),
           '/landing': (context) => const LandingScreen(),
@@ -60,6 +64,17 @@ class AgricultureApp extends StatelessWidget {
           '/cart': (context) => const CartScreen(),
           '/chat': (context) => const ChatScreen(),
           '/admin': (context) => const AdminDashboard(),
+          '/checkout': (context) => const CheckoutScreen(),
+          '/address-form': (context) => const AddressFormScreen(),
+
+          // Order confirmation route with arguments
+          '/order-confirmation': (context) {
+            final args = ModalRoute.of(context)?.settings.arguments
+                as Map<String, dynamic>?;
+            return OrderConfirmationScreen(
+              orderId: args?['orderId'] ?? 'N/A',
+            );
+          },
         },
       ),
     );
@@ -112,7 +127,20 @@ class SplashScreen extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Image.asset('assets/logo.png', height: 100),
+            // Replace with your actual logo
+            Container(
+              width: 100,
+              height: 100,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(50),
+              ),
+              child: const Icon(
+                Icons.agriculture,
+                size: 60,
+                color: Colors.green,
+              ),
+            ),
             const SizedBox(height: 20),
             const CircularProgressIndicator(
               valueColor: AlwaysStoppedAnimation<Color>(Colors.white),

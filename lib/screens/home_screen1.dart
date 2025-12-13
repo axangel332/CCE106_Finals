@@ -2,6 +2,9 @@
 
 import 'dart:async';
 
+import 'package:agriculture_test/screens/address_form_screen.dart';
+import 'package:agriculture_test/screens/deepseek_ai_screen.dart';
+import 'package:agriculture_test/screens/orders_screen.dart';
 import 'package:agriculture_test/services/product_card.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -31,7 +34,7 @@ class _HomeScreenState extends State<HomeScreen> {
   late ChatService _chatService;
   final TextEditingController _searchController = TextEditingController();
   String _selectedCategory = 'All';
-  final List<String> _categories = [
+  List<String> _categories = [
     'All',
     'Vegetables',
     'Fruits',
@@ -91,11 +94,11 @@ class _HomeScreenState extends State<HomeScreen> {
     });
 
     try {
-      // Get all products once
       _firestoreService.getProducts().listen((products) {
         if (mounted) {
           setState(() {
             _allProducts = products;
+            _updateCategoriesList(); // Update categories from products
             _applyFilters();
             _isLoading = false;
           });
@@ -110,29 +113,254 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  // ==============================================
+  // CATEGORY AND SEARCH FUNCTIONS
+  // ==============================================
+
+  // Function to handle category selection
+  void _onCategorySelected(String category) {
+    setState(() {
+      _selectedCategory = category;
+      _applyFilters();
+    });
+  }
+
+  // Function to handle search
+  void _onSearch(String query) {
+    setState(() {
+      _searchQuery = query;
+      _applyFilters();
+    });
+  }
+
+  // Function to clear all filters
+  void _clearAllFilters() {
+    setState(() {
+      _selectedCategory = 'All';
+      _searchQuery = '';
+      _searchController.clear();
+      _applyFilters();
+    });
+  }
+
+  // Function to apply multiple filters at once
+  void _applyMultipleFilters({
+    String? category,
+    String? searchQuery,
+    double? minPrice,
+    double? maxPrice,
+    bool? inStockOnly,
+  }) {
+    setState(() {
+      if (category != null) _selectedCategory = category;
+      if (searchQuery != null) {
+        _searchQuery = searchQuery;
+        _searchController.text = searchQuery;
+      }
+      _applyFilters();
+    });
+  }
+
+  // Main filter function
   void _applyFilters() {
+    if (_allProducts.isEmpty) {
+      setState(() {
+        _filteredProducts = [];
+      });
+      return;
+    }
+
     List<Product> filtered = List.from(_allProducts);
 
-    // Apply search filter
+    // Apply search filter if query exists
     if (_searchQuery.isNotEmpty) {
-      final query = _searchQuery.toLowerCase();
-      filtered = filtered.where((product) {
-        return product.name.toLowerCase().contains(query) ||
-            product.description.toLowerCase().contains(query) ||
-            product.category.toLowerCase().contains(query);
-      }).toList();
+      filtered = _applySearchFilter(filtered, _searchQuery);
     }
 
-    // Apply category filter
+    // Apply category filter if not 'All'
     if (_selectedCategory != 'All') {
-      filtered = filtered
-          .where((product) => product.category == _selectedCategory)
-          .toList();
+      filtered = _applyCategoryFilter(filtered, _selectedCategory);
     }
+
+    // Sort by relevance
+    filtered = _sortProducts(filtered);
 
     setState(() {
       _filteredProducts = filtered;
     });
+  }
+
+  // Separate function for search filtering
+  List<Product> _applySearchFilter(List<Product> products, String query) {
+    final lowercaseQuery = query.toLowerCase().trim();
+
+    return products.where((product) {
+      final nameMatch = product.name.toLowerCase().contains(lowercaseQuery);
+      final descMatch =
+          product.description.toLowerCase().contains(lowercaseQuery);
+      final categoryMatch =
+          product.category.toLowerCase().contains(lowercaseQuery);
+
+      // Weighted search - name is most important, then category, then description
+      if (nameMatch) return true;
+      if (categoryMatch) return true;
+      return descMatch;
+    }).toList();
+  }
+
+  // Separate function for category filtering
+  List<Product> _applyCategoryFilter(List<Product> products, String category) {
+    return products.where((product) => product.category == category).toList();
+  }
+
+  // Function to sort products based on relevance
+  List<Product> _sortProducts(List<Product> products) {
+    if (_searchQuery.isEmpty) {
+      // If no search, sort by name
+      products.sort((a, b) => a.name.compareTo(b.name));
+      return products;
+    }
+
+    // If there's a search query, sort by relevance
+    final lowercaseQuery = _searchQuery.toLowerCase();
+    products.sort((a, b) {
+      // Calculate relevance score for each product
+      final aScore = _calculateRelevanceScore(a, lowercaseQuery);
+      final bScore = _calculateRelevanceScore(b, lowercaseQuery);
+
+      // Sort by descending relevance score
+      return bScore.compareTo(aScore);
+    });
+
+    return products;
+  }
+
+  // Calculate relevance score for search
+  int _calculateRelevanceScore(Product product, String query) {
+    int score = 0;
+
+    // Name matches get highest score
+    if (product.name.toLowerCase().contains(query)) {
+      score += 10;
+      // Exact match at start of name gets bonus
+      if (product.name.toLowerCase().startsWith(query)) {
+        score += 5;
+      }
+    }
+
+    // Category matches get medium score
+    if (product.category.toLowerCase().contains(query)) {
+      score += 5;
+    }
+
+    // Description matches get lower score
+    if (product.description.toLowerCase().contains(query)) {
+      score += 1;
+    }
+
+    // In-stock products get slight priority
+    if (product.stockQty > 0) {
+      score += 1;
+    }
+
+    return score;
+  }
+
+  // Function to get unique categories from products
+  List<String> _getUniqueCategories() {
+    final categories = _allProducts.map((p) => p.category).toSet().toList();
+    categories.sort();
+    return ['All', ...categories];
+  }
+
+  // Function to update categories list when products change
+  void _updateCategoriesList() {
+    final uniqueCategories = _getUniqueCategories();
+
+    // Only update if categories have changed
+    if (uniqueCategories.length != _categories.length ||
+        !_listEquals(uniqueCategories, _categories)) {
+      setState(() {
+        _categories.clear();
+        _categories.addAll(uniqueCategories);
+      });
+    }
+  }
+
+  // Helper function to compare lists
+  bool _listEquals(List<String> list1, List<String> list2) {
+    if (list1.length != list2.length) return false;
+    for (int i = 0; i < list1.length; i++) {
+      if (list1[i] != list2[i]) return false;
+    }
+    return true;
+  }
+
+  // Function to get filtered products for external use
+  List<Product> getFilteredProducts() {
+    return List.from(_filteredProducts);
+  }
+
+  // Function to get active filter summary
+  Map<String, dynamic> getActiveFilters() {
+    return {
+      'category': _selectedCategory,
+      'searchQuery': _searchQuery,
+      'totalProducts': _filteredProducts.length,
+    };
+  }
+
+  // ==============================================
+  // WIDGET BUILDING METHODS
+  // ==============================================
+
+  // Filter summary widget
+  Widget _buildFilterSummary() {
+    if (_searchQuery.isEmpty && _selectedCategory == 'All') {
+      return const SizedBox.shrink();
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Wrap(
+              spacing: 8,
+              children: [
+                if (_searchQuery.isNotEmpty)
+                  Chip(
+                    label: Text('Search: "$_searchQuery"'),
+                    backgroundColor: Colors.blue[50],
+                    deleteIcon: const Icon(Icons.close, size: 16),
+                    onDeleted: () {
+                      setState(() {
+                        _searchQuery = '';
+                        _searchController.clear();
+                        _applyFilters();
+                      });
+                    },
+                  ),
+                if (_selectedCategory != 'All')
+                  Chip(
+                    label: Text('Category: $_selectedCategory'),
+                    backgroundColor: Colors.green[50],
+                    deleteIcon: const Icon(Icons.close, size: 16),
+                    onDeleted: () {
+                      _onCategorySelected('All');
+                    },
+                  ),
+              ],
+            ),
+          ),
+          if (_searchQuery.isNotEmpty || _selectedCategory != 'All')
+            TextButton(
+              onPressed: _clearAllFilters,
+              child: const Text('Clear all'),
+            ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -643,7 +871,6 @@ class _HomeScreenState extends State<HomeScreen> {
                               borderRadius: BorderRadius.circular(12),
                               boxShadow: [
                                 BoxShadow(
-                                  // ignore: deprecated_member_use
                                   color: Colors.grey.withOpacity(0.2),
                                   blurRadius: 8,
                                   spreadRadius: 2,
@@ -705,7 +932,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
 
-          // Search Bar
+          // Search Bar with Clear Button
           Padding(
             padding: const EdgeInsets.all(16),
             child: TextField(
@@ -713,6 +940,13 @@ class _HomeScreenState extends State<HomeScreen> {
               decoration: InputDecoration(
                 hintText: 'Search products...',
                 prefixIcon: const Icon(Icons.search, color: Colors.green),
+                suffixIcon:
+                    _searchQuery.isNotEmpty || _selectedCategory != 'All'
+                        ? IconButton(
+                            icon: const Icon(Icons.clear, color: Colors.grey),
+                            onPressed: _clearAllFilters,
+                          )
+                        : null,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
@@ -721,6 +955,9 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
+
+          // Filter Summary
+          _buildFilterSummary(),
 
           // Categories
           SizedBox(
@@ -737,10 +974,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     label: Text(category),
                     selected: _selectedCategory == category,
                     onSelected: (selected) {
-                      setState(() {
-                        _selectedCategory = selected ? category : 'All';
-                        _applyFilters();
-                      });
+                      _onCategorySelected(selected ? category : 'All');
                     },
                     backgroundColor: Colors.grey[200],
                     selectedColor: Colors.green,
@@ -765,7 +999,7 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 const Text(
                   "Featured Products",
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                 ),
                 TextButton(
                   onPressed: () => setState(() => _currentIndex = 1),
@@ -788,50 +1022,40 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildFeaturedProducts() {
-    return StreamBuilder<List<Product>>(
-      stream: _firestoreService.getProducts(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Padding(
-            padding: EdgeInsets.all(40),
-            child:
-                Center(child: CircularProgressIndicator(color: Colors.green)),
-          );
-        }
+    if (_isLoading) {
+      return const Padding(
+        padding: EdgeInsets.all(40),
+        child: Center(child: CircularProgressIndicator(color: Colors.green)),
+      );
+    }
 
-        if (snapshot.hasError) {
-          return const Center(child: Text('Error loading products'));
-        }
+    if (_filteredProducts.isEmpty) {
+      return _buildEmptyState();
+    }
 
-        final products = snapshot.data ?? [];
-        final featuredProducts = products.take(4).toList();
+    // Show only first 4 featured products
+    final featuredProducts = _filteredProducts.take(10).toList();
 
-        if (featuredProducts.isEmpty) {
-          return const Center(child: Text('No products available'));
-        }
-
-        return GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(16),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            crossAxisSpacing: 16,
-            mainAxisSpacing: 16,
-            childAspectRatio: 0.75,
-          ),
-          itemCount: featuredProducts.length,
-          itemBuilder: (context, index) {
-            final product = featuredProducts[index];
-            return ProductCard(
-              product: product,
-              onPressed: () {
-                final user = FirebaseAuth.instance.currentUser;
-                final cartProvider =
-                    Provider.of<CartProvider>(context, listen: false);
-                _showProductDetails(context, product, cartProvider, user);
-              },
-            );
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        crossAxisSpacing: 16,
+        mainAxisSpacing: 16,
+        childAspectRatio: _calculateAspectRatio(context),
+      ),
+      itemCount: featuredProducts.length,
+      itemBuilder: (context, index) {
+        final product = featuredProducts[index];
+        return ProductCard(
+          product: product,
+          onPressed: () {
+            final user = FirebaseAuth.instance.currentUser;
+            final cartProvider =
+                Provider.of<CartProvider>(context, listen: false);
+            _showProductDetails(context, product, cartProvider, user);
           },
         );
       },
@@ -852,6 +1076,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   decoration: InputDecoration(
                     hintText: 'Search all products...',
                     prefixIcon: const Icon(Icons.search, color: Colors.green),
+                    suffixIcon: _searchQuery.isNotEmpty ||
+                            _selectedCategory != 'All'
+                        ? IconButton(
+                            icon: const Icon(Icons.clear, color: Colors.grey),
+                            onPressed: _clearAllFilters,
+                          )
+                        : null,
                     border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12)),
                   ),
@@ -860,153 +1091,106 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(width: 8),
               IconButton(
                 icon: const Icon(Icons.filter_list, color: Colors.green),
-                onPressed: () {},
+                onPressed: () {
+                  // You can add advanced filter dialog here
+                  _showAdvancedFilterDialog(context);
+                },
               ),
             ],
           ),
         ),
 
+        // Filter Summary
+        _buildFilterSummary(),
+
         // Products List
         Expanded(
-          child: StreamBuilder<List<Product>>(
-            stream: _firestoreService.getProducts(),
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Center(
-                    child: CircularProgressIndicator(color: Colors.green));
-              }
-
-              if (snapshot.hasError) {
-                return const Center(child: Text('Error loading products'));
-              }
-
-              final products = snapshot.data ?? [];
-
-              if (products.isEmpty) {
-                return const Center(child: Text('No products available'));
-              }
-
-              return GridView.builder(
-                padding: const EdgeInsets.all(16),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  crossAxisSpacing: 16,
-                  mainAxisSpacing: 16,
-                  childAspectRatio: 0.75,
-                ),
-                itemCount: products.length,
-                itemBuilder: (context, index) {
-                  final product = products[index];
-                  final user = FirebaseAuth.instance.currentUser;
-                  final cartProvider =
-                      Provider.of<CartProvider>(context, listen: false);
-                  return ProductCard(
-                    product: product,
-                    onPressed: () {
-                      _showProductDetails(context, product, cartProvider, user);
-                    },
-                  );
-                },
-              );
-            },
-          ),
+          child: _isLoading
+              ? const Center(
+                  child: CircularProgressIndicator(color: Colors.green))
+              : _filteredProducts.isEmpty
+                  ? _buildEmptyState()
+                  : GridView.builder(
+                      padding: const EdgeInsets.all(16),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        crossAxisSpacing: 16,
+                        mainAxisSpacing: 16,
+                        childAspectRatio: _calculateAspectRatio(context),
+                      ),
+                      itemCount: _filteredProducts.length,
+                      itemBuilder: (context, index) {
+                        final product = _filteredProducts[index];
+                        final user = FirebaseAuth.instance.currentUser;
+                        final cartProvider =
+                            Provider.of<CartProvider>(context, listen: false);
+                        return ProductCard(
+                          product: product,
+                          onPressed: () {
+                            _showProductDetails(
+                                context, product, cartProvider, user);
+                          },
+                        );
+                      },
+                    ),
         ),
       ],
     );
   }
 
-  // Skeleton loader for home view
-  Widget _buildSkeletonLoader() {
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(16),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        crossAxisSpacing: 16,
-        mainAxisSpacing: 16,
-        childAspectRatio: _calculateAspectRatio(context),
-      ),
-      itemCount: 4,
-      itemBuilder: (context, index) {
-        return _buildProductSkeleton();
-      },
-    );
-  }
-
-  // Skeleton loader for products view
-  Widget _buildProductsSkeletonLoader() {
-    return GridView.builder(
-      padding: const EdgeInsets.all(16),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        crossAxisSpacing: 16,
-        mainAxisSpacing: 16,
-        childAspectRatio: _calculateAspectRatio(context),
-      ),
-      itemCount: 6,
-      itemBuilder: (context, index) {
-        return _buildProductSkeleton();
-      },
-    );
-  }
-
-  // Product skeleton item
-  Widget _buildProductSkeleton() {
-    return Card(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Image skeleton
-            Container(
-              width: double.infinity,
-              height: MediaQuery.of(context).size.width * 0.3,
-              decoration: BoxDecoration(
-                color: Colors.grey[200],
-                borderRadius: BorderRadius.circular(8),
-              ),
+  // Advanced Filter Dialog
+  void _showAdvancedFilterDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Advanced Filters'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Category dropdown
+                DropdownButtonFormField<String>(
+                  value: _selectedCategory,
+                  items: _categories.map((category) {
+                    return DropdownMenuItem(
+                      value: category,
+                      child: Text(category),
+                    );
+                  }).toList(),
+                  onChanged: (value) {
+                    if (value != null) {
+                      _onCategorySelected(value);
+                    }
+                  },
+                  decoration: const InputDecoration(
+                    labelText: 'Category',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                // Clear filters button
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    onPressed: () {
+                      _clearAllFilters();
+                      Navigator.pop(context);
+                    },
+                    child: const Text('Clear All Filters'),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-
-            // Title skeleton
-            Container(
-              width: double.infinity,
-              height: 16,
-              decoration: BoxDecoration(
-                color: Colors.grey[200],
-                borderRadius: BorderRadius.circular(4),
-              ),
-            ),
-            const SizedBox(height: 8),
-
-            // Description skeleton
-            Container(
-              width: double.infinity,
-              height: 12,
-              decoration: BoxDecoration(
-                color: Colors.grey[200],
-                borderRadius: BorderRadius.circular(4),
-              ),
-            ),
-            const SizedBox(height: 8),
-
-            // Price skeleton
-            Container(
-              width: 80,
-              height: 16,
-              decoration: BoxDecoration(
-                color: Colors.grey[200],
-                borderRadius: BorderRadius.circular(4),
-              ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
             ),
           ],
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -1044,14 +1228,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           if (_searchQuery.isNotEmpty || _selectedCategory != 'All')
             TextButton(
-              onPressed: () {
-                setState(() {
-                  _selectedCategory = 'All';
-                  _searchController.clear();
-                  _searchQuery = '';
-                  _applyFilters();
-                });
-              },
+              onPressed: _clearAllFilters,
               child: const Text('Clear filters'),
             ),
         ],
@@ -1059,19 +1236,19 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-// Update the aspect ratio calculation
+  // Aspect ratio calculation
   double _calculateAspectRatio(BuildContext context) {
     final screenWidth = MediaQuery.of(context).size.width;
     if (screenWidth < 350) {
-      return 0.65; // Longer for small screens
+      return 0.65;
     } else if (screenWidth < 400) {
-      return 0.7; // Longer for small screens
+      return 0.7;
     } else if (screenWidth < 500) {
-      return 0.75; // Longer for medium screens
+      return 0.75;
     } else if (screenWidth < 600) {
-      return 0.8; // Longer for medium-large screens
+      return 0.8;
     } else {
-      return 0.85; // Standard for larger screens
+      return 0.85;
     }
   }
 
@@ -1544,14 +1721,28 @@ class _HomeScreenState extends State<HomeScreen> {
           Card(
             child: Column(
               children: [
-                _buildProfileItem(Icons.shopping_bag, "My Orders", () {}),
-                _buildProfileItem(Icons.favorite, "Wishlist", () {}),
-                _buildProfileItem(Icons.location_on, "Addresses", () {}),
+                _buildProfileItem(Icons.shopping_bag, "My Orders", () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const OrdersScreen()),
+                  );
+                }),
+                _buildProfileItem(Icons.location_on, "Addresses", () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const AddressFormScreen()),
+                  );
+                }),
                 _buildProfileItem(Icons.payment, "Payment Methods", () {}),
                 _buildProfileItem(Icons.message, "Messages",
                     () => _navigateToChat(context, authService)),
-                _buildProfileItem(Icons.settings, "Settings", () {}),
-                _buildProfileItem(Icons.help, "Help & Support", () {}),
+                _buildProfileItem(Icons.help, "Help & Support", () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const OfflineAIScreen()),
+                  );
+                }),
                 _buildProfileItem(
                   Icons.logout,
                   "Logout",
@@ -1589,20 +1780,19 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // SIMPLE FIX - Just make it taller
+  // Feature Card for Guest View
   Widget _buildFeatureCard(IconData icon, String title, String subtitle) {
     return Card(
       elevation: 2,
       child: SizedBox(
-        // Use SizedBox with fixed height
-        height: 150, // Increased height
+        height: 150,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(icon, size: 40, color: Colors.green),
-              const SizedBox(height: 13), // Increased spacing
+              const SizedBox(height: 13),
               Text(
                 title,
                 style: const TextStyle(
@@ -1611,14 +1801,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 8), // Increased spacing
+              const SizedBox(height: 8),
               Flexible(
-                // Added Flexible
                 child: Text(
                   subtitle,
                   style: const TextStyle(fontSize: 12, color: Colors.grey),
                   textAlign: TextAlign.center,
-                  maxLines: 2, // Limit to 2 lines
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),

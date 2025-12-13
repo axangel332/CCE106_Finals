@@ -1,3 +1,5 @@
+import 'package:agriculture_test/models/payment_method_model.dart';
+import 'package:agriculture_test/models/shipping_address_model.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/product_model.dart';
 import '../models/cart_model.dart';
@@ -6,6 +8,13 @@ import '../models/message_model.dart';
 
 class FirestoreService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+
+  // Add these collection references
+  final CollectionReference _addressesCollection =
+      FirebaseFirestore.instance.collection('shipping_addresses');
+
+  final CollectionReference _ordersCollection =
+      FirebaseFirestore.instance.collection('orders');
 
   // ========== USER METHODS ==========
 
@@ -30,16 +39,19 @@ class FirestoreService {
   Stream<List<Product>> getProducts() {
     return _firestore
         .collection('products')
-        // Temporarily comment out isAvailable filter until all products have this field
-        // .where('isAvailable', isEqualTo: true)
         .orderBy('createdAt', descending: true)
         .snapshots()
         .map((snapshot) {
       print('📦 Firestore snapshot: ${snapshot.docs.length} products');
       return snapshot.docs.map((doc) {
         try {
-          // Create a map with the data
-          Map<String, dynamic> productData = {...doc.data()};
+          final data = doc.data() as Map<String, dynamic>?;
+          if (data == null) {
+            return _createErrorProduct(doc.id);
+          }
+
+          // Create a new map with the data
+          final productData = Map<String, dynamic>.from(data);
           productData['id'] = doc.id;
 
           // Ensure isAvailable field exists
@@ -57,23 +69,26 @@ class FirestoreService {
         } catch (e) {
           print('❌ Error parsing product ${doc.id}: $e');
           print('Raw data: ${doc.data()}');
-
-          // Return a fallback product
-          return Product(
-            id: doc.id,
-            supplierId: 'error',
-            name: 'Error Loading Product',
-            description: 'Could not load product details',
-            category: 'Error',
-            unitPrice: 0.0,
-            stockQty: 0,
-            imageUrl: '',
-            discount: 0,
-            isAvailable: false,
-          );
+          return _createErrorProduct(doc.id);
         }
       }).toList();
     });
+  }
+
+  // Helper method to create error product
+  Product _createErrorProduct(String id) {
+    return Product(
+      id: id,
+      supplierId: 'error',
+      name: 'Error Loading Product',
+      description: 'Could not load product details',
+      category: 'Error',
+      unitPrice: 0.0,
+      stockQty: 0,
+      imageUrl: '',
+      discount: 0,
+      isAvailable: false,
+    );
   }
 
   // Get products by category
@@ -81,14 +96,15 @@ class FirestoreService {
     return _firestore
         .collection('products')
         .where('category', isEqualTo: category)
-        // Temporarily comment out isAvailable filter
-        // .where('isAvailable', isEqualTo: true)
         .orderBy('createdAt', descending: true)
         .snapshots()
-        .map((snapshot) => snapshot.docs
-            .map((doc) =>
-                Product.fromMap({...doc.data(), 'id': doc.id}, id: doc.id))
-            .toList());
+        .map((snapshot) => snapshot.docs.map((doc) {
+              final data = doc.data() as Map<String, dynamic>?;
+              if (data == null) return _createErrorProduct(doc.id);
+              final productData = Map<String, dynamic>.from(data);
+              productData['id'] = doc.id;
+              return Product.fromMap(productData, id: doc.id);
+            }).toList());
   }
 
   // Get single product
@@ -96,7 +112,10 @@ class FirestoreService {
     try {
       final doc = await _firestore.collection('products').doc(productId).get();
       if (doc.exists) {
-        Map<String, dynamic> productData = {...doc.data()!};
+        final data = doc.data() as Map<String, dynamic>?;
+        if (data == null) return null;
+
+        final productData = Map<String, dynamic>.from(data);
         productData['id'] = doc.id;
 
         // Ensure isAvailable field exists
@@ -162,8 +181,10 @@ class FirestoreService {
   Future<Cart?> getUserCart(String userId) async {
     try {
       final doc = await _firestore.collection('carts').doc(userId).get();
-      if (doc.exists && doc.data() != null) {
-        return Cart.fromMap({'userId': userId, ...doc.data()!});
+      if (doc.exists) {
+        final data = doc.data() as Map<String, dynamic>?;
+        if (data == null) return null;
+        return Cart.fromMap({'userId': userId, ...data});
       }
       return null;
     } catch (e) {
@@ -183,9 +204,57 @@ class FirestoreService {
 
   // ========== ORDER METHODS ==========
 
-  // Create new order
+  // Create new order (CHECKOUT VERSION)
+  Future<void> createCheckoutOrder({
+    required String orderId,
+    required String userId,
+    required String userName,
+    required String userEmail,
+    required List<CartItem> items,
+    required ShippingAddress shippingAddress,
+    required PaymentMethod paymentMethod,
+    required double subtotal,
+    required double deliveryFee,
+    required double tax,
+    required double total,
+    String? notes,
+  }) async {
+    try {
+      final orderData = {
+        'id': orderId,
+        'userId': userId,
+        'userName': userName,
+        'userEmail': userEmail,
+        'items': items.map((item) => item.toMap()).toList(),
+        'shippingAddress': shippingAddress.toMap(),
+        'paymentMethod': paymentMethod.toMap(),
+        'subtotal': subtotal,
+        'deliveryFee': deliveryFee,
+        'tax': tax,
+        'total': total,
+        'notes': notes,
+        'status': 'pending',
+        'orderDate': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+
+      await _ordersCollection.doc(orderId).set(orderData);
+      print('✅ Checkout order created successfully: $orderId');
+    } catch (e) {
+      print('❌ Error creating checkout order: $e');
+      rethrow;
+    }
+  }
+
+  // Original createOrder method
   Future<void> createOrder(order_model.Order order) async {
-    await _firestore.collection('orders').doc(order.id).set(order.toMap());
+    try {
+      await _firestore.collection('orders').doc(order.id).set(order.toMap());
+      print('✅ Original order created successfully: ${order.id}');
+    } catch (e) {
+      print('❌ Error creating order: $e');
+      rethrow;
+    }
   }
 
   // Get user orders
@@ -195,10 +264,26 @@ class FirestoreService {
         .where('userId', isEqualTo: userId)
         .orderBy('orderDate', descending: true)
         .snapshots()
-        .map((snapshot) => snapshot.docs
-            .map((doc) =>
-                order_model.Order.fromMap({...doc.data(), 'id': doc.id}))
-            .toList());
+        .map((snapshot) => snapshot.docs.map((doc) {
+              final data = doc.data() as Map<String, dynamic>?;
+              if (data == null) {
+                return order_model.Order(
+                  id: doc.id,
+                  userId: 'error',
+                  userName: 'Error',
+                  userEmail: 'error@example.com',
+                  items: [],
+                  totalAmount: 0,
+                  status: 'error',
+                  orderDate: DateTime.now(),
+                  shippingAddress: '',
+                  paymentMethod: '',
+                );
+              }
+              final orderData = Map<String, dynamic>.from(data);
+              orderData['id'] = doc.id;
+              return order_model.Order.fromMap(orderData);
+            }).toList());
   }
 
   // Get all orders (for admin)
@@ -207,10 +292,26 @@ class FirestoreService {
         .collection('orders')
         .orderBy('orderDate', descending: true)
         .snapshots()
-        .map((snapshot) => snapshot.docs
-            .map((doc) =>
-                order_model.Order.fromMap({...doc.data(), 'id': doc.id}))
-            .toList());
+        .map((snapshot) => snapshot.docs.map((doc) {
+              final data = doc.data() as Map<String, dynamic>?;
+              if (data == null) {
+                return order_model.Order(
+                  id: doc.id,
+                  userId: 'error',
+                  userName: 'Error',
+                  userEmail: 'error@example.com',
+                  items: [],
+                  totalAmount: 0,
+                  status: 'error',
+                  orderDate: DateTime.now(),
+                  shippingAddress: '',
+                  paymentMethod: '',
+                );
+              }
+              final orderData = Map<String, dynamic>.from(data);
+              orderData['id'] = doc.id;
+              return order_model.Order.fromMap(orderData);
+            }).toList());
   }
 
   // Get orders by status
@@ -220,10 +321,26 @@ class FirestoreService {
         .where('status', isEqualTo: status)
         .orderBy('orderDate', descending: true)
         .snapshots()
-        .map((snapshot) => snapshot.docs
-            .map((doc) =>
-                order_model.Order.fromMap({...doc.data(), 'id': doc.id}))
-            .toList());
+        .map((snapshot) => snapshot.docs.map((doc) {
+              final data = doc.data() as Map<String, dynamic>?;
+              if (data == null) {
+                return order_model.Order(
+                  id: doc.id,
+                  userId: 'error',
+                  userName: 'Error',
+                  userEmail: 'error@example.com',
+                  items: [],
+                  totalAmount: 0,
+                  status: 'error',
+                  orderDate: DateTime.now(),
+                  shippingAddress: '',
+                  paymentMethod: '',
+                );
+              }
+              final orderData = Map<String, dynamic>.from(data);
+              orderData['id'] = doc.id;
+              return order_model.Order.fromMap(orderData);
+            }).toList());
   }
 
   // Update order status
@@ -239,7 +356,11 @@ class FirestoreService {
     try {
       final doc = await _firestore.collection('orders').doc(orderId).get();
       if (doc.exists) {
-        return order_model.Order.fromMap({...doc.data()!, 'id': doc.id});
+        final data = doc.data() as Map<String, dynamic>?;
+        if (data == null) return null;
+        final orderData = Map<String, dynamic>.from(data);
+        orderData['id'] = doc.id;
+        return order_model.Order.fromMap(orderData);
       }
       return null;
     } catch (e) {
@@ -257,9 +378,23 @@ class FirestoreService {
         .collection('messages')
         .orderBy('timestamp', descending: false)
         .snapshots()
-        .map((snapshot) => snapshot.docs
-            .map((doc) => Message.fromMap({...doc.data(), 'id': doc.id}))
-            .toList());
+        .map((snapshot) => snapshot.docs.map((doc) {
+              final data = doc.data() as Map<String, dynamic>?;
+              if (data == null) {
+                return Message(
+                  id: doc.id,
+                  userId: 'error',
+                  userName: 'Error',
+                  message: 'Error loading message',
+                  timestamp: DateTime.now(),
+                  isAdmin: false,
+                  isRead: true,
+                );
+              }
+              final messageData = Map<String, dynamic>.from(data);
+              messageData['id'] = doc.id;
+              return Message.fromMap(messageData);
+            }).toList());
   }
 
   // Send message
@@ -287,7 +422,7 @@ class FirestoreService {
         .orderBy('lastMessageTime', descending: true)
         .snapshots()
         .map((snapshot) => snapshot.docs.map((doc) {
-              final data = doc.data();
+              final data = doc.data() as Map<String, dynamic>;
               return {
                 'userId': doc.id,
                 'userName': data['userName'] ?? 'Unknown User',
@@ -320,15 +455,11 @@ class FirestoreService {
 
   // Get all categories
   Stream<List<String>> getCategories() {
-    return _firestore
-        .collection('products')
-        // Temporarily remove isAvailable filter
-        // .where('isAvailable', isEqualTo: true)
-        .snapshots()
-        .map((snapshot) {
+    return _firestore.collection('products').snapshots().map((snapshot) {
       final categories = <String>{};
       for (final doc in snapshot.docs) {
-        final category = doc.data()['category'] as String?;
+        final data = doc.data() as Map<String, dynamic>;
+        final category = data['category'] as String?;
         if (category != null && category.isNotEmpty) {
           categories.add(category);
         }
@@ -344,7 +475,7 @@ class FirestoreService {
     try {
       final doc = await _firestore.collection('favorites').doc(userId).get();
       if (doc.exists) {
-        final data = doc.data();
+        final data = doc.data() as Map<String, dynamic>?;
         return List<String>.from(data?['productIds'] ?? []);
       }
       return [];
@@ -379,18 +510,14 @@ class FirestoreService {
 
   // Get product statistics
   Future<Map<String, dynamic>> getProductStats() async {
-    final products = await _firestore
-        .collection('products')
-        // Temporarily remove isAvailable filter
-        // .where('isAvailable', isEqualTo: true)
-        .get();
+    final products = await _firestore.collection('products').get();
 
     int totalProducts = products.size;
     int outOfStock = 0;
     int lowStock = 0;
 
     for (final doc in products.docs) {
-      final data = doc.data();
+      final data = doc.data() as Map<String, dynamic>;
       final stock = data['stockQty'] as int? ?? data['stock'] as int? ?? 0;
       if (stock == 0)
         outOfStock++;
@@ -417,7 +544,7 @@ class FirestoreService {
     double totalRevenue = 0;
 
     for (final doc in orders.docs) {
-      final data = doc.data();
+      final data = doc.data() as Map<String, dynamic>;
       final status = data['status'] as String? ?? 'pending';
       final amount = (data['totalAmount'] as num? ?? 0).toDouble();
 
@@ -447,6 +574,98 @@ class FirestoreService {
       'delivered': delivered,
       'totalRevenue': totalRevenue,
     };
+  }
+
+  // ========== ADDRESS METHODS ==========
+
+  // Get user addresses - FIXED THIS METHOD
+  Future<List<ShippingAddress>> getUserAddresses(String userId) async {
+    try {
+      print('🔍 Loading addresses for user: $userId');
+
+      final snapshot = await _addressesCollection
+          .where('userId', isEqualTo: userId)
+          .orderBy('createdAt', descending: true)
+          .get();
+
+      final addresses = snapshot.docs
+          .map((doc) {
+            final data =
+                doc.data() as Map<String, dynamic>?; // FIXED: Added type cast
+            if (data == null) {
+              print('⚠️ Address document ${doc.id} has null data');
+              return ShippingAddress.empty();
+            }
+            // Create a new map with the id
+            final addressData = Map<String, dynamic>.from(data);
+            addressData['id'] = doc.id;
+
+            // Validate required fields
+            if (addressData['fullName'] == null ||
+                addressData['fullName'].toString().isEmpty) {
+              print('⚠️ Address ${doc.id} missing fullName');
+            }
+
+            return ShippingAddress.fromMap(addressData);
+          })
+          .where((address) => address.id.isNotEmpty)
+          .toList();
+
+      print('📋 Found ${addresses.length} addresses for user: $userId');
+      return addresses;
+    } catch (e) {
+      print('❌ Error loading addresses: $e');
+      print('📋 Stack trace: ${e.toString()}');
+      return [];
+    }
+  }
+
+  // Save address
+  Future<void> saveUserAddress(ShippingAddress address) async {
+    try {
+      print('💾 Saving address for user: ${address.userId}');
+      print('📝 Address data: ${address.toMap()}');
+
+      // Check if the address ID is valid
+      if (address.id.isEmpty) {
+        print('⚠️ Address ID is empty, generating new ID');
+        final newId = DateTime.now().millisecondsSinceEpoch.toString();
+        final updatedAddress = address.copyWith(id: newId);
+        await _addressesCollection.doc(newId).set(updatedAddress.toMap());
+      } else {
+        await _addressesCollection.doc(address.id).set(address.toMap());
+      }
+
+      print('✅ Address saved successfully: ${address.id}');
+    } catch (e) {
+      print('❌ Error saving address: $e');
+      print('📋 Stack trace: ${e.toString()}');
+      rethrow;
+    }
+  }
+
+  // Delete address
+  Future<void> deleteUserAddress(String addressId) async {
+    try {
+      await _addressesCollection.doc(addressId).delete();
+    } catch (e) {
+      print('Error deleting address: $e');
+      rethrow;
+    }
+  }
+
+  // Clear user cart
+  Future<void> clearUserCart(String userId) async {
+    try {
+      await _firestore.collection('carts').doc(userId).update({
+        'items': [],
+        'lastUpdated': FieldValue.serverTimestamp(),
+      });
+      print('✅ Cart cleared for user: $userId');
+    } catch (e) {
+      print('❌ Error clearing cart: $e');
+      rethrow;
+    }
   }
 
   // ========== NEW METHOD: INITIALIZE TEST DATA ==========
@@ -532,7 +751,7 @@ class FirestoreService {
         // Ensure existing products have isAvailable field
         final batch = _firestore.batch();
         for (final doc in productsSnapshot.docs) {
-          final data = doc.data();
+          final data = doc.data() as Map<String, dynamic>;
           if (!data.containsKey('isAvailable')) {
             batch.update(doc.reference, {'isAvailable': true});
           }

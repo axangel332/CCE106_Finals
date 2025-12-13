@@ -35,7 +35,7 @@ class _ChatScreenState extends State<ChatScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(isAdmin ? 'Admin Support' : 'Customer Support'),
-        backgroundColor: Colors.green[700],
+        backgroundColor: const Color.fromARGB(255, 255, 255, 255),
         actions: [
           if (isAdmin)
             FutureBuilder<int>(
@@ -54,7 +54,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     child: Text(
                       unreadCount.toString(),
                       style: const TextStyle(
-                        color: Colors.white,
+                        color: Color.fromARGB(255, 0, 255, 13),
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
                       ),

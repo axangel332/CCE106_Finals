@@ -216,20 +216,21 @@ class _AdminDashboardState extends State<AdminDashboard> {
               ),
               Text(
                 'Welcome, $_userDisplayName',
-                style: const TextStyle(fontSize: 12, color: Colors.white70),
+                style: const TextStyle(
+                    fontSize: 12, color: Color.fromARGB(211, 21, 255, 0)),
               ),
             ],
           ),
-          backgroundColor: Colors.green[800],
+          backgroundColor: const Color.fromARGB(255, 255, 255, 255),
           bottom: const TabBar(
             tabs: [
               Tab(icon: Icon(Icons.add), text: 'Add Product'),
               Tab(icon: Icon(Icons.list), text: 'Products'),
               Tab(icon: Icon(Icons.chat), text: 'Messages'),
             ],
-            indicatorColor: Colors.white,
-            labelColor: Colors.white,
-            unselectedLabelColor: Colors.white70,
+            indicatorColor: Color.fromARGB(255, 21, 255, 0),
+            labelColor: Color.fromARGB(255, 0, 255, 0),
+            unselectedLabelColor: Color.fromARGB(179, 0, 255, 55),
           ),
           actions: [
             // Refresh button

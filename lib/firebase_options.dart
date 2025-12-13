@@ -42,17 +42,17 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions web = FirebaseOptions(
     apiKey: 'AIzaSyD1K3aKQn-FWlCnDXYBak3YIh0onjk2QF8',
-    appId: '1:114876485147:web:99e2e309d3b195eb3072be',
+    appId: '1:114876485147:web:28a99a581b9fcc0e3072be',
     messagingSenderId: '114876485147',
     projectId: 'agrilink-3103c',
     authDomain: 'agrilink-3103c.firebaseapp.com',
     storageBucket: 'agrilink-3103c.firebasestorage.app',
-    measurementId: 'G-KC0DBTCDMS',
+    measurementId: 'G-FJGVVCW11B',
   );
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyCrGsqG7BRaRp6oewaOvH0U3XmRM5gqXv0',
-    appId: '1:114876485147:android:95778579392da3513072be',
+    appId: '1:114876485147:android:eaa4b15146564c603072be',
     messagingSenderId: '114876485147',
     projectId: 'agrilink-3103c',
     storageBucket: 'agrilink-3103c.firebasestorage.app',
@@ -60,29 +60,34 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyDBiiM-IeOe6bk7bCBEG0s1EBKfQD7LMRs',
-    appId: '1:114876485147:ios:18962ea5e8344a913072be',
+    appId: '1:114876485147:ios:89d9c1be0a71a5513072be',
     messagingSenderId: '114876485147',
     projectId: 'agrilink-3103c',
     storageBucket: 'agrilink-3103c.firebasestorage.app',
-    iosBundleId: 'com.example.agricultureTest',
+    androidClientId: '114876485147-fvt51gibcgqev5ctosu72nong3i5f649.apps.googleusercontent.com',
+    iosClientId: '114876485147-9r0fkkq4815ga2rb6al4bhm2496ib7sv.apps.googleusercontent.com',
+    iosBundleId: 'com.example.agricultureTestNew',
   );
 
   static const FirebaseOptions macos = FirebaseOptions(
     apiKey: 'AIzaSyDBiiM-IeOe6bk7bCBEG0s1EBKfQD7LMRs',
-    appId: '1:114876485147:ios:18962ea5e8344a913072be',
+    appId: '1:114876485147:ios:89d9c1be0a71a5513072be',
     messagingSenderId: '114876485147',
     projectId: 'agrilink-3103c',
     storageBucket: 'agrilink-3103c.firebasestorage.app',
-    iosBundleId: 'com.example.agricultureTest',
+    androidClientId: '114876485147-fvt51gibcgqev5ctosu72nong3i5f649.apps.googleusercontent.com',
+    iosClientId: '114876485147-9r0fkkq4815ga2rb6al4bhm2496ib7sv.apps.googleusercontent.com',
+    iosBundleId: 'com.example.agricultureTestNew',
   );
 
   static const FirebaseOptions windows = FirebaseOptions(
     apiKey: 'AIzaSyD1K3aKQn-FWlCnDXYBak3YIh0onjk2QF8',
-    appId: '1:114876485147:web:ecdc36da483ac9cd3072be',
+    appId: '1:114876485147:web:0cf3846a68b2f09d3072be',
     messagingSenderId: '114876485147',
     projectId: 'agrilink-3103c',
     authDomain: 'agrilink-3103c.firebaseapp.com',
     storageBucket: 'agrilink-3103c.firebasestorage.app',
-    measurementId: 'G-V4NKN99ZMX',
+    measurementId: 'G-CF5XQB8C5N',
   );
+
 }

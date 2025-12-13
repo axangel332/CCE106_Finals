@@ -11,79 +11,96 @@ class AuthService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final GoogleSignIn _googleSignIn = GoogleSignIn(); // ADD THIS
 
-  // ========== SIMPLE GOOGLE SIGN-IN METHOD ==========
   Future<String?> signInWithGoogle() async {
     try {
       print('🔄 Starting Google Sign-In...');
 
-      // Trigger Google Sign-In flow
-      final GoogleSignInAccount? googleUser = await GoogleSignIn().signIn();
+      // Initialize GoogleSignIn with configuration
+      final GoogleSignIn googleSignIn = GoogleSignIn(
+        scopes: ['email', 'profile'],
+        // Optional: Add webClientId for server-side verification
+        // webClientId: '114876485147-knhfr49i6i2b9kuh3bp2e2v92e6hd5co.apps.googleusercontent.com',
+      );
+
+      // Sign out first to ensure fresh login
+      await googleSignIn.signOut();
+
+      print('🔄 Requesting Google Sign-In...');
+      final GoogleSignInAccount? googleUser = await googleSignIn.signIn();
 
       if (googleUser == null) {
-        print('❌ Google sign-in cancelled by user');
-        return "Google sign-in cancelled";
+        print('❌ User cancelled Google Sign-In');
+        return "Sign-in cancelled by user";
       }
 
-      // Obtain auth details from request
+      print('✅ Google user: ${googleUser.email}');
+      print('✅ Google user ID: ${googleUser.id}');
+
       final GoogleSignInAuthentication googleAuth =
           await googleUser.authentication;
 
-      print('✅ Google authentication successful');
+      print('✅ Google auth tokens received');
 
-      // Create a new credential
+      if (googleAuth.idToken == null) {
+        print('❌ No ID token received from Google');
+        return "Google authentication failed - no ID token";
+      }
+
+      if (googleAuth.accessToken == null) {
+        print('❌ No access token received from Google');
+        return "Google authentication failed - no access token";
+      }
+
       final credential = GoogleAuthProvider.credential(
         accessToken: googleAuth.accessToken,
         idToken: googleAuth.idToken,
       );
 
-      // Sign in to Firebase with Google credentials
+      print('🔄 Signing in to Firebase...');
       final UserCredential userCredential =
           await _auth.signInWithCredential(credential);
 
       final User? user = userCredential.user;
 
-      if (user != null) {
-        print('✅ Firebase authentication successful for user: ${user.email}');
-
-        // Check if user exists in Firestore, if not create new document
-        final userDoc =
-            await _firestore.collection('users').doc(user.uid).get();
-
-        if (!userDoc.exists) {
-          print('📝 Creating new user document for Google user');
-
-          // Create user document with Google profile info
-          await _firestore.collection('users').doc(user.uid).set({
-            'uid': user.uid,
-            'email': user.email,
-            'fullName': user.displayName ?? 'Google User',
-            'phone': user.phoneNumber ?? '',
-            'address': '',
-            'photoUrl': user.photoURL,
-            'isAdmin': isAdminEmail(user.email ?? ''),
-            'userType': isAdminEmail(user.email ?? '') ? 'admin' : 'customer',
-            'createdAt': FieldValue.serverTimestamp(),
-            'lastLogin': FieldValue.serverTimestamp(),
-            'authProvider': 'google',
-          }, SetOptions(merge: true));
-        } else {
-          // Update last login time for existing users
-          await _firestore.collection('users').doc(user.uid).update({
-            'lastLogin': FieldValue.serverTimestamp(),
-            'photoUrl': user.photoURL,
-          });
-        }
-
-        print('✅ Google Sign-In completed successfully');
+      if (user == null) {
+        print('❌ Firebase returned null user');
+        return "Firebase authentication failed";
       }
 
-      return null; // Success
+      print('✅ Firebase user: ${user.uid}');
+      print('✅ User email: ${user.email}');
+
+      // Rest of your user document creation logic...
+
+      return null;
     } on FirebaseAuthException catch (e) {
-      print('❌ Firebase Auth Error during Google Sign-In: $e');
-      return "Firebase error: ${e.message}";
+      print('❌ Firebase Auth Exception: ${e.code}');
+      print('❌ Firebase Auth Message: ${e.message}');
+
+      switch (e.code) {
+        case 'account-exists-with-different-credential':
+          return 'An account already exists with the same email address but different sign-in credentials.';
+        case 'invalid-credential':
+          return 'The credential is malformed or has expired.';
+        case 'operation-not-allowed':
+          return 'Google Sign-In is not enabled. Please enable it in the Firebase Console.';
+        case 'user-disabled':
+          return 'This user account has been disabled.';
+        case 'user-not-found':
+          return 'No user found with this email.';
+        case 'wrong-password':
+          return 'Wrong password.';
+        case 'invalid-verification-code':
+          return 'The verification code is invalid.';
+        case 'invalid-verification-id':
+          return 'The verification ID is invalid.';
+        default:
+          return 'Firebase authentication error: ${e.code}';
+      }
     } catch (e) {
-      print('❌ Google Sign-In Error: $e');
-      return "Failed to sign in with Google: ${e.toString()}";
+      print('❌ Unexpected error: $e');
+      print('📋 Stack trace: ${e.toString()}');
+      return 'An unexpected error occurred: ${e.toString()}';
     }
   }
 
@@ -436,14 +453,14 @@ class AuthService {
   }
 
   // REGISTER USER
+// REGISTER USER - UPDATE THIS METHOD
   Future<String?> registerUser({
     required String email,
     required String password,
     required String fullName,
     required String phone,
-    required String address,
-    double? latitude,
-    double? longitude,
+    // Change this line - remove 'required' and add default value
+    String address = '',
   }) async {
     try {
       UserCredential cred = await _auth.createUserWithEmailAndPassword(
@@ -459,14 +476,12 @@ class AuthService {
         'email': email,
         'fullName': fullName,
         'phone': phone,
-        'address': address,
-        'latitude': latitude,
-        'longitude': longitude,
+        'address': address, // Will use empty string if not provided
         'isAdmin': isAdminUser,
         'userType': isAdminUser ? 'admin' : 'customer',
         'createdAt': FieldValue.serverTimestamp(),
         'lastLogin': FieldValue.serverTimestamp(),
-        'authProvider': 'email', // Track auth method
+        'authProvider': 'email',
       }, SetOptions(merge: true));
 
       return null; // success
@@ -507,6 +522,7 @@ class AuthService {
   User? get currentUser => _auth.currentUser;
 
   // Create user document if it doesn't exist
+  // Create user document if it doesn't exist - CORRECT VERSION
   Future<void> _createUserDocumentIfNotExists(User user) async {
     try {
       final userDoc = await _firestore.collection('users').doc(user.uid).get();
@@ -517,12 +533,12 @@ class AuthService {
           'email': user.email,
           'fullName': user.displayName ?? 'User',
           'phone': user.phoneNumber ?? '',
-          'address': '',
+          'address': '', // Set to empty string
           'isAdmin': isAdminEmail(user.email ?? ''),
-          'userType': isAdminEmail(user.email ?? '') ? 'admin' : 'buyer',
+          'userType': isAdminEmail(user.email ?? '') ? 'admin' : 'customer',
           'createdAt': FieldValue.serverTimestamp(),
           'lastLogin': FieldValue.serverTimestamp(),
-          'authProvider': 'email',
+          'authProvider': 'email', // This should be 'email' for email login
         }, SetOptions(merge: true));
       } else {
         await _firestore.collection('users').doc(user.uid).update({
