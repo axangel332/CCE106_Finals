@@ -1,3 +1,4 @@
+// lib/main.dart
 import 'package:agriculture_test/providers/checkout_provider.dart';
 import 'package:agriculture_test/screens/checkout_screen.dart';
 import 'package:agriculture_test/screens/home_screen1.dart';
@@ -20,6 +21,7 @@ import 'providers/cart_provider.dart';
 // Screens
 import 'screens/cart_screen.dart';
 import 'screens/chat_screen.dart';
+import 'screens/orders_screen.dart'; // Add this import
 
 // Services
 import 'services/auth_services.dart';
@@ -41,9 +43,9 @@ class AgricultureApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
+        Provider(create: (_) => AuthService()),
         ChangeNotifierProvider(create: (_) => CartProvider()),
         ChangeNotifierProvider(create: (_) => CheckoutProvider()),
-        Provider(create: (_) => AuthService()),
         Provider(create: (_) => FirestoreService()),
         Provider(create: (_) => CloudinaryService()),
         Provider(create: (_) => ChatService()),
@@ -66,7 +68,7 @@ class AgricultureApp extends StatelessWidget {
           '/admin': (context) => const AdminDashboard(),
           '/checkout': (context) => const CheckoutScreen(),
           '/address-form': (context) => const AddressFormScreen(),
-
+          '/orders': (context) => const OrdersScreen(), // Add this route
           // Order confirmation route with arguments
           '/order-confirmation': (context) {
             final args = ModalRoute.of(context)?.settings.arguments
@@ -88,6 +90,7 @@ class AuthGuard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final authService = Provider.of<AuthService>(context);
+    final cartProvider = Provider.of<CartProvider>(context, listen: false);
 
     return StreamBuilder<User?>(
       stream: FirebaseAuth.instance.authStateChanges(),
@@ -100,15 +103,24 @@ class AuthGuard extends StatelessWidget {
           final user = snapshot.data!;
           final email = user.email?.toLowerCase() ?? '';
 
+          // Initialize cart provider with auth service
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            cartProvider.setAuthService(authService);
+            cartProvider.loadCurrentUserCart();
+          });
+
           // Check if user is admin
           if (authService.isAdminEmail(email)) {
-            return const AdminDashboard(); // Admin goes to admin dashboard
+            return const AdminDashboard();
           } else {
-            return const HomeScreen(); // Regular user goes to home
+            return const HomeScreen();
           }
         }
 
-        // No user logged in
+        // No user logged in - clear cart
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          cartProvider.clearCartData();
+        });
         return const LandingScreen();
       },
     );
@@ -127,7 +139,6 @@ class SplashScreen extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            // Replace with your actual logo
             Container(
               width: 100,
               height: 100,

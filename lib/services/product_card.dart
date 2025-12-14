@@ -129,7 +129,7 @@ class ProductCard extends StatelessWidget {
                                       quantity: 1,
                                     );
 
-                                    cartProvider.addToCart(user.uid, cartItem);
+                                    cartProvider.addToCart(cartItem);
 
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       SnackBar(

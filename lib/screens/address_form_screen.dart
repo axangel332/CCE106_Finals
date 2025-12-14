@@ -1,4 +1,5 @@
 // lib/screens/address_form_screen.dart
+import 'package:agriculture_test/services/auth_services.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -53,6 +54,7 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
     }
   }
 
+  // In _saveAddress method:
   Future<void> _saveAddress() async {
     if (_formKey.currentState!.validate()) {
       if (_currentUser == null) return;
@@ -74,7 +76,8 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
       );
 
       try {
-        await _checkoutProvider.saveAddress(address);
+        final authService = Provider.of<AuthService>(context, listen: false);
+        await authService.saveUserAddress(address);
         if (widget.onSaved != null) widget.onSaved!();
       } catch (e) {
         if (mounted) {

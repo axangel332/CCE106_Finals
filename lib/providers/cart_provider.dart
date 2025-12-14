@@ -1,68 +1,106 @@
 import 'package:flutter/foundation.dart';
 import '../models/cart_model.dart';
-import '../services/firestore_service.dart';
+import '../services/auth_services.dart';
 
 class CartProvider with ChangeNotifier {
-  final FirestoreService _firestoreService = FirestoreService();
+  AuthService? _authService;
   Cart? _cart;
   bool _isLoading = false;
+  String? _currentUserId;
 
   Cart? get cart => _cart;
   bool get isLoading => _isLoading;
 
-  Future<void> loadUserCart(String userId) async {
+  void setAuthService(AuthService authService) {
+    _authService = authService;
+  }
+
+  void clearCartData() {
+    _cart = null;
+    _currentUserId = null;
+    notifyListeners();
+  }
+
+  Future<void> loadCurrentUserCart() async {
+    if (_authService == null || _authService!.currentUser == null) {
+      _cart = null;
+      _currentUserId = null;
+      notifyListeners();
+      return;
+    }
+
+    final userId = _authService!.currentUser!.uid;
+    if (_currentUserId == userId && _cart != null) return;
+
     _isLoading = true;
     notifyListeners();
 
     try {
-      _cart = await _firestoreService.getUserCart(userId);
+      _cart = await _authService!.getUserCart(userId);
+      _currentUserId = userId;
     } catch (e) {
       if (kDebugMode) {
-        print('Error loading cart: $e');
+        print('Error loading cart for user $userId: $e');
       }
+      _cart = null;
     }
 
     _isLoading = false;
     notifyListeners();
   }
 
-  Future<void> addToCart(String userId, CartItem item) async {
+  Future<void> addToCart(CartItem newItem) async {
+    if (_authService == null || _authService!.currentUser == null) {
+      throw Exception('User not logged in');
+    }
+
+    final userId = _authService!.currentUser!.uid;
+
+    if (_currentUserId != userId) {
+      await loadCurrentUserCart();
+    }
+
     if (_cart == null) {
       _cart = Cart(
         userId: userId,
-        items: [item],
+        items: [newItem],
         lastUpdated: DateTime.now(),
       );
     } else {
       final existingItemIndex = _cart!.items.indexWhere(
-        (cartItem) => cartItem.productId == item.productId,
+        (cartItem) => cartItem.productId == newItem.productId,
       );
 
       List<CartItem> updatedItems;
       if (existingItemIndex != -1) {
         updatedItems = List<CartItem>.from(_cart!.items);
-        updatedItems[existingItemIndex] = CartItem(
-          productId: updatedItems[existingItemIndex].productId,
-          productName: updatedItems[existingItemIndex].productName,
-          price: updatedItems[existingItemIndex].price,
-          imageUrl: updatedItems[existingItemIndex].imageUrl,
-          quantity: updatedItems[existingItemIndex].quantity + item.quantity,
+        final existingItem = updatedItems[existingItemIndex];
+        updatedItems[existingItemIndex] = existingItem.copyWith(
+          quantity: existingItem.quantity + newItem.quantity,
         );
       } else {
-        updatedItems = [..._cart!.items, item];
+        updatedItems = [..._cart!.items, newItem];
       }
 
       _cart = _cart!.copyWith(
+        userId: userId,
         items: updatedItems,
         lastUpdated: DateTime.now(),
       );
     }
 
-    await _firestoreService.updateUserCart(_cart!);
+    await _authService!.updateUserCart(_cart!);
     notifyListeners();
   }
 
   Future<void> updateCartItemQuantity(String productId, int quantity) async {
+    if (_authService == null || _authService!.currentUser == null) return;
+
+    final userId = _authService!.currentUser!.uid;
+    if (_currentUserId != userId) {
+      await loadCurrentUserCart();
+    }
+
     if (_cart == null) return;
 
     final itemIndex = _cart!.items.indexWhere(
@@ -76,11 +114,8 @@ class CartProvider with ChangeNotifier {
         updatedItems.removeAt(itemIndex);
       } else {
         updatedItems = List<CartItem>.from(_cart!.items);
-        updatedItems[itemIndex] = CartItem(
-          productId: updatedItems[itemIndex].productId,
-          productName: updatedItems[itemIndex].productName,
-          price: updatedItems[itemIndex].price,
-          imageUrl: updatedItems[itemIndex].imageUrl,
+        final existingItem = updatedItems[itemIndex];
+        updatedItems[itemIndex] = existingItem.copyWith(
           quantity: quantity,
         );
       }
@@ -89,12 +124,19 @@ class CartProvider with ChangeNotifier {
         items: updatedItems,
         lastUpdated: DateTime.now(),
       );
-      await _firestoreService.updateUserCart(_cart!);
+      await _authService!.updateUserCart(_cart!);
       notifyListeners();
     }
   }
 
   Future<void> removeFromCart(String productId) async {
+    if (_authService == null || _authService!.currentUser == null) return;
+
+    final userId = _authService!.currentUser!.uid;
+    if (_currentUserId != userId) {
+      await loadCurrentUserCart();
+    }
+
     if (_cart == null) return;
 
     final updatedItems =
@@ -103,18 +145,39 @@ class CartProvider with ChangeNotifier {
       items: updatedItems,
       lastUpdated: DateTime.now(),
     );
-    await _firestoreService.updateUserCart(_cart!);
+    await _authService!.updateUserCart(_cart!);
     notifyListeners();
   }
 
   Future<void> clearCart() async {
+    if (_authService == null || _authService!.currentUser == null) return;
+
+    final userId = _authService!.currentUser!.uid;
+    if (_currentUserId != userId) {
+      await loadCurrentUserCart();
+    }
+
     if (_cart == null) return;
 
     _cart = _cart!.copyWith(
       items: [],
       lastUpdated: DateTime.now(),
     );
-    await _firestoreService.updateUserCart(_cart!);
+    await _authService!.updateUserCart(_cart!);
+    notifyListeners();
+  }
+
+  Future<void> clearCartAfterOrder() async {
+    if (_authService == null || _authService!.currentUser == null) return;
+
+    final userId = _authService!.currentUser!.uid;
+
+    // Clear cart in Firestore
+    await _authService!.clearUserCart(userId);
+
+    // Clear local cart
+    _cart = null;
+    _currentUserId = null;
     notifyListeners();
   }
 
@@ -124,5 +187,23 @@ class CartProvider with ChangeNotifier {
 
   int getTotalItems() {
     return _cart?.totalItems ?? 0;
+  }
+
+  bool isProductInCart(String productId) {
+    return _cart?.items.any((item) => item.productId == productId) ?? false;
+  }
+
+  int getProductQuantity(String productId) {
+    final item = _cart?.items.firstWhere(
+      (item) => item.productId == productId,
+      orElse: () => CartItem(
+        productId: '',
+        productName: '',
+        price: 0,
+        imageUrl: '',
+        quantity: 0,
+      ),
+    );
+    return item?.quantity ?? 0;
   }
 }

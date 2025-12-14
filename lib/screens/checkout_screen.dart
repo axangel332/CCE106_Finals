@@ -1,4 +1,5 @@
 // lib/screens/checkout_screen.dart
+import 'package:agriculture_test/services/auth_services.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -37,8 +38,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
     setState(() => _isLoadingAddresses = true);
     try {
-      _userAddresses =
-          await _checkoutProvider.loadUserAddresses(_currentUser.uid);
+      final authService = Provider.of<AuthService>(context, listen: false);
+      _userAddresses = await authService.getUserAddresses(_currentUser.uid);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -74,10 +75,18 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
 
     try {
+      final authService = Provider.of<AuthService>(context, listen: false);
+      final cartProvider = Provider.of<CartProvider>(context, listen: false);
+
       final orderId = await _checkoutProvider.placeOrder(
         userId: _currentUser!.uid,
         userName: _currentUser.displayName ?? _currentUser.email!.split('@')[0],
         userEmail: _currentUser.email!,
+        authService: authService,
+        clearCartCallback: () async {
+          // Clear the cart
+          await cartProvider.clearCartAfterOrder();
+        },
       );
 
       if (mounted) {
@@ -156,7 +165,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   Widget _buildAddressList() {
     return SizedBox(
-      height: 140, // Increased from 120 to 140
+      height: 140,
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
         itemCount: _userAddresses.length,
@@ -175,8 +184,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   padding: const EdgeInsets.all(12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment:
-                        MainAxisAlignment.spaceBetween, // Add this
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -216,15 +224,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         ],
                       ),
                       Row(
-                        mainAxisAlignment:
-                            MainAxisAlignment.end, // Move buttons to end
+                        mainAxisAlignment: MainAxisAlignment.end,
                         children: [
                           IconButton(
                             icon: const Icon(Icons.edit, size: 25),
                             onPressed: () => _showAddressForm(address: address),
-                            padding: EdgeInsets.zero, // Reduce padding
-                            constraints:
-                                const BoxConstraints(minWidth: 36), // Smaller
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(minWidth: 36),
                           ),
                           IconButton(
                             icon: const Icon(Icons.delete,
@@ -252,14 +258,49 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                 ),
                               );
                               if (confirmed == true) {
-                                await _checkoutProvider
-                                    .deleteAddress(address.id);
-                                await _loadUserAddresses();
+                                try {
+                                  // Use AuthService directly instead of CheckoutProvider
+                                  final authService = Provider.of<AuthService>(
+                                      context,
+                                      listen: false);
+                                  await authService
+                                      .deleteUserAddress(address.id);
+
+                                  // If deleting the currently selected address, clear selection
+                                  if (_checkoutProvider.selectedAddress?.id ==
+                                      address.id) {
+                                    _checkoutProvider.setSelectedAddress(
+                                        ShippingAddress.empty());
+                                  }
+
+                                  // Reload addresses
+                                  await _loadUserAddresses();
+
+                                  // Show success message
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                            'Address deleted successfully'),
+                                        backgroundColor: Colors.green,
+                                      ),
+                                    );
+                                  }
+                                } catch (e) {
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                            'Failed to delete address: $e'),
+                                        backgroundColor: Colors.red,
+                                      ),
+                                    );
+                                  }
+                                }
                               }
                             },
-                            padding: EdgeInsets.zero, // Reduce padding
-                            constraints:
-                                const BoxConstraints(minWidth: 36), // Smaller
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(minWidth: 36),
                           ),
                         ],
                       ),

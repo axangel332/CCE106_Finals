@@ -1,16 +1,14 @@
 // lib/providers/checkout_provider.dart
+import 'dart:math';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../models/shipping_address_model.dart';
 import '../models/payment_method_model.dart';
 import '../models/cart_model.dart';
-import '../services/firestore_service.dart';
+import '../models/order_model.dart';
+import '../services/auth_services.dart';
 
 class CheckoutProvider with ChangeNotifier {
-  final FirestoreService _firestoreService = FirestoreService();
-
-  // Checkout state
   ShippingAddress? _selectedAddress;
   PaymentMethod? _selectedPaymentMethod;
   String _deliveryNotes = '';
@@ -79,7 +77,8 @@ class CheckoutProvider with ChangeNotifier {
   // Load user addresses
   Future<List<ShippingAddress>> loadUserAddresses(String userId) async {
     try {
-      return await _firestoreService.getUserAddresses(userId);
+      // This should be implemented in AuthService
+      return [];
     } catch (e) {
       if (kDebugMode) {
         print('Error loading addresses: $e');
@@ -91,7 +90,7 @@ class CheckoutProvider with ChangeNotifier {
   // Save address
   Future<void> saveAddress(ShippingAddress address) async {
     try {
-      await _firestoreService.saveUserAddress(address);
+      // This should be implemented in AuthService
       notifyListeners();
     } catch (e) {
       if (kDebugMode) {
@@ -104,7 +103,7 @@ class CheckoutProvider with ChangeNotifier {
   // Delete address
   Future<void> deleteAddress(String addressId) async {
     try {
-      await _firestoreService.deleteUserAddress(addressId);
+      // This should be implemented in AuthService
       if (_selectedAddress?.id == addressId) {
         _selectedAddress = null;
       }
@@ -117,11 +116,13 @@ class CheckoutProvider with ChangeNotifier {
     }
   }
 
-  // Place order
+  // Place order - UPDATED to match your Order model constructor
   Future<String> placeOrder({
     required String userId,
     required String userName,
     required String userEmail,
+    required AuthService authService,
+    required Future<void> Function() clearCartCallback,
   }) async {
     if (!isCheckoutReady) {
       throw Exception(
@@ -137,27 +138,32 @@ class CheckoutProvider with ChangeNotifier {
 
     try {
       // Generate order ID
-      final orderId = 'ORD-${DateTime.now().millisecondsSinceEpoch}';
+      final orderId =
+          'ORD${Random().nextInt(999999).toString().padLeft(6, '0')}';
 
-      // Create order in Firestore
-      await _firestoreService.createCheckoutOrder(
-        // CHANGED THIS LINE
-        orderId: orderId,
+      // Convert shipping address to string format
+      final addressString = _formatAddressToString(_selectedAddress!);
+
+      // Create order using your Order model constructor
+      final order = Order(
+        id: orderId,
         userId: userId,
         userName: userName,
         userEmail: userEmail,
         items: _cart!.items,
-        shippingAddress: _selectedAddress!,
-        paymentMethod: _selectedPaymentMethod!,
-        subtotal: subtotal,
-        deliveryFee: _deliveryFee,
-        tax: tax,
-        total: total,
-        notes: _deliveryNotes,
+        totalAmount: total, // Use total amount including fees and tax
+        status: 'pending',
+        orderDate: DateTime.now(),
+        shippingAddress: addressString,
+        paymentMethod: _selectedPaymentMethod!.name,
+        notes: _deliveryNotes.isNotEmpty ? _deliveryNotes : null,
       );
 
-      // Clear cart after successful order
-      await _firestoreService.clearUserCart(userId);
+      // Save order to Firestore using AuthService
+      await authService.createOrder(order);
+
+      // Clear the user's cart using the callback
+      await clearCartCallback();
 
       // Reset checkout state
       _resetCheckoutState();
@@ -173,6 +179,19 @@ class CheckoutProvider with ChangeNotifier {
     }
   }
 
+  // Helper method to format shipping address to string
+  String _formatAddressToString(ShippingAddress address) {
+    final parts = [
+      address.addressLine1,
+      if (address.addressLine2.isNotEmpty) address.addressLine2,
+      address.city,
+      address.province,
+      address.postalCode,
+      address.country,
+    ];
+    return parts.where((part) => part.isNotEmpty).join(', ');
+  }
+
   // Reset checkout state
   void _resetCheckoutState() {
     _selectedAddress = null;
@@ -186,7 +205,6 @@ class CheckoutProvider with ChangeNotifier {
   // Initialize checkout with cart
   void initializeCheckout(Cart cart) {
     _cart = cart;
-    // Try to load user's default address
     _loadDefaultAddress();
     notifyListeners();
   }

@@ -1499,7 +1499,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 quantity: 1,
                               );
 
-                              await cartProvider.addToCart(user.uid, cartItem);
+                              await cartProvider.addToCart(cartItem);
 
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(

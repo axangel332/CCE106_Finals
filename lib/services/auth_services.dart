@@ -1,28 +1,40 @@
+// lib/services/auth_services.dart
 import 'package:agriculture_test/models/cart_model.dart';
 import 'package:agriculture_test/models/message_model.dart';
 import 'package:agriculture_test/models/order_model.dart' as order_model;
 import 'package:agriculture_test/models/product_model.dart';
+import 'package:agriculture_test/models/shipping_address_model.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:google_sign_in/google_sign_in.dart'; // ADD THIS
+import 'package:google_sign_in/google_sign_in.dart';
 
 class AuthService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
-  final GoogleSignIn _googleSignIn = GoogleSignIn(); // ADD THIS
+  final GoogleSignIn _googleSignIn = GoogleSignIn();
+
+  // Add this method to create an empty cart for new users
+  Future<void> createUserCart(String userId) async {
+    try {
+      final cart = Cart(
+        userId: userId,
+        items: [],
+        lastUpdated: DateTime.now(),
+      );
+      await _firestore.collection('carts').doc(userId).set(cart.toMap());
+    } catch (e) {
+      print('❌ Error creating user cart: $e');
+    }
+  }
 
   Future<String?> signInWithGoogle() async {
     try {
       print('🔄 Starting Google Sign-In...');
 
-      // Initialize GoogleSignIn with configuration
       final GoogleSignIn googleSignIn = GoogleSignIn(
         scopes: ['email', 'profile'],
-        // Optional: Add webClientId for server-side verification
-        // webClientId: '114876485147-knhfr49i6i2b9kuh3bp2e2v92e6hd5co.apps.googleusercontent.com',
       );
 
-      // Sign out first to ensure fresh login
       await googleSignIn.signOut();
 
       print('🔄 Requesting Google Sign-In...');
@@ -70,7 +82,32 @@ class AuthService {
       print('✅ Firebase user: ${user.uid}');
       print('✅ User email: ${user.email}');
 
-      // Rest of your user document creation logic...
+      // Check if user exists in Firestore
+      final userDoc = await _firestore.collection('users').doc(user.uid).get();
+
+      if (!userDoc.exists) {
+        // Create user document for new Google user
+        await _firestore.collection('users').doc(user.uid).set({
+          'uid': user.uid,
+          'email': user.email,
+          'fullName': user.displayName ?? 'Google User',
+          'phone': user.phoneNumber ?? '',
+          'address': '',
+          'isAdmin': isAdminEmail(user.email ?? ''),
+          'userType': isAdminEmail(user.email ?? '') ? 'admin' : 'customer',
+          'createdAt': FieldValue.serverTimestamp(),
+          'lastLogin': FieldValue.serverTimestamp(),
+          'authProvider': 'google',
+        });
+
+        // Create an empty cart for the new Google user
+        await createUserCart(user.uid);
+      } else {
+        // Update last login for existing user
+        await _firestore.collection('users').doc(user.uid).update({
+          'lastLogin': FieldValue.serverTimestamp(),
+        });
+      }
 
       return null;
     } on FirebaseAuthException catch (e) {
@@ -103,13 +140,66 @@ class AuthService {
       return 'An unexpected error occurred: ${e.toString()}';
     }
   }
+// ========== ADDRESS METHODS ==========
 
-  // ========== SIGN OUT METHOD (UPDATED) ==========
+  Future<void> saveUserAddress(ShippingAddress address) async {
+    try {
+      await _firestore
+          .collection('shipping_addresses') // Changed from 'user_addresses'
+          .doc(address.id)
+          .set(address.toMap());
+    } catch (e) {
+      print('❌ Error saving address: $e');
+      rethrow;
+    }
+  }
+
+  Future<List<ShippingAddress>> getUserAddresses(String userId) async {
+    try {
+      final snapshot = await _firestore
+          .collection('shipping_addresses') // Changed from 'user_addresses'
+          .where('userId', isEqualTo: userId)
+          .get();
+
+      return snapshot.docs.map((doc) {
+        return ShippingAddress.fromMap({...doc.data(), 'id': doc.id});
+      }).toList();
+    } catch (e) {
+      print('❌ Error getting addresses: $e');
+      return [];
+    }
+  }
+
+  Future<void> deleteUserAddress(String addressId) async {
+    try {
+      await _firestore
+          .collection('shipping_addresses') // Changed from 'user_addresses'
+          .doc(addressId)
+          .delete();
+    } catch (e) {
+      print('❌ Error deleting address: $e');
+      rethrow;
+    }
+  }
+
+  Future<void> clearUserCart(String userId) async {
+    try {
+      final cart = Cart(
+        userId: userId,
+        items: [],
+        lastUpdated: DateTime.now(),
+      );
+      await _firestore.collection('carts').doc(userId).set(cart.toMap());
+    } catch (e) {
+      print('❌ Error clearing cart: $e');
+      rethrow;
+    }
+  }
+
+  // ========== SIGN OUT METHOD ==========
   Future<void> logout() async {
     try {
-      // Sign out from Google if user signed in with Google
       await _googleSignIn.signOut();
-      // Sign out from Firebase
       await _auth.signOut();
       print('✅ User signed out from Google and Firebase');
     } catch (e) {
@@ -117,10 +207,6 @@ class AuthService {
       rethrow;
     }
   }
-
-  // ========== EXISTING METHODS (KEEP THESE) ==========
-
-  // ... [ALL YOUR EXISTING METHODS REMAIN THE SAME] ...
 
   // ========== PRODUCT METHODS ==========
 
@@ -316,6 +402,18 @@ class AuthService {
             .toList());
   }
 
+  Future<void> updateOrderStatus(String orderId, String status) async {
+    try {
+      await _firestore.collection('orders').doc(orderId).update({
+        'status': status,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (e) {
+      print('❌ Error updating order status: $e');
+      rethrow;
+    }
+  }
+
   // ========== MESSAGE METHODS ==========
 
   Future<void> sendMessage(Message message) async {
@@ -334,6 +432,16 @@ class AuthService {
     return _firestore
         .collection('messages')
         .where('userId', isEqualTo: userId)
+        .orderBy('timestamp', descending: true)
+        .snapshots()
+        .map((snapshot) => snapshot.docs
+            .map((doc) => Message.fromMap({...doc.data(), 'id': doc.id}))
+            .toList());
+  }
+
+  Stream<List<Message>> getAllMessages() {
+    return _firestore
+        .collection('messages')
         .orderBy('timestamp', descending: true)
         .snapshots()
         .map((snapshot) => snapshot.docs
@@ -453,13 +561,11 @@ class AuthService {
   }
 
   // REGISTER USER
-// REGISTER USER - UPDATE THIS METHOD
   Future<String?> registerUser({
     required String email,
     required String password,
     required String fullName,
     required String phone,
-    // Change this line - remove 'required' and add default value
     String address = '',
   }) async {
     try {
@@ -468,7 +574,6 @@ class AuthService {
         password: password,
       );
 
-      // Check if registering as admin
       bool isAdminUser = isAdminEmail(email);
 
       await _firestore.collection('users').doc(cred.user!.uid).set({
@@ -476,7 +581,7 @@ class AuthService {
         'email': email,
         'fullName': fullName,
         'phone': phone,
-        'address': address, // Will use empty string if not provided
+        'address': address,
         'isAdmin': isAdminUser,
         'userType': isAdminUser ? 'admin' : 'customer',
         'createdAt': FieldValue.serverTimestamp(),
@@ -484,7 +589,10 @@ class AuthService {
         'authProvider': 'email',
       }, SetOptions(merge: true));
 
-      return null; // success
+      // Create an empty cart for the new user
+      await createUserCart(cred.user!.uid);
+
+      return null;
     } on FirebaseAuthException catch (e) {
       return e.message;
     } catch (e) {
@@ -509,7 +617,7 @@ class AuthService {
             .doc(_auth.currentUser!.uid)
             .update({
           'lastLogin': FieldValue.serverTimestamp(),
-          'authProvider': 'email', // Update auth method
+          'authProvider': 'email',
         });
       }
       return null;
@@ -522,7 +630,6 @@ class AuthService {
   User? get currentUser => _auth.currentUser;
 
   // Create user document if it doesn't exist
-  // Create user document if it doesn't exist - CORRECT VERSION
   Future<void> _createUserDocumentIfNotExists(User user) async {
     try {
       final userDoc = await _firestore.collection('users').doc(user.uid).get();
@@ -533,13 +640,16 @@ class AuthService {
           'email': user.email,
           'fullName': user.displayName ?? 'User',
           'phone': user.phoneNumber ?? '',
-          'address': '', // Set to empty string
+          'address': '',
           'isAdmin': isAdminEmail(user.email ?? ''),
           'userType': isAdminEmail(user.email ?? '') ? 'admin' : 'customer',
           'createdAt': FieldValue.serverTimestamp(),
           'lastLogin': FieldValue.serverTimestamp(),
-          'authProvider': 'email', // This should be 'email' for email login
+          'authProvider': 'email',
         }, SetOptions(merge: true));
+
+        // Create an empty cart for the new user
+        await createUserCart(user.uid);
       } else {
         await _firestore.collection('users').doc(user.uid).update({
           'lastLogin': FieldValue.serverTimestamp(),

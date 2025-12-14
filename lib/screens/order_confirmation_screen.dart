@@ -1,7 +1,7 @@
 // lib/screens/order_confirmation_screen.dart
 import 'package:flutter/material.dart';
-import 'package:lottie/lottie.dart';
-import '../screens/home_screen1.dart';
+import 'home_screen1.dart';
+import 'orders_screen.dart';
 
 class OrderConfirmationScreen extends StatelessWidget {
   final String orderId;
@@ -20,10 +20,11 @@ class OrderConfirmationScreen extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Lottie.asset(
-                'assets/animations/success.json',
-                width: 200,
-                height: 200,
+              // Success icon/animation
+              Icon(
+                Icons.check_circle,
+                size: 100,
+                color: Colors.green[700],
               ),
               const SizedBox(height: 32),
               Text(
@@ -97,10 +98,12 @@ class OrderConfirmationScreen extends StatelessWidget {
                   Expanded(
                     child: OutlinedButton(
                       onPressed: () {
-                        // Navigate to order tracking
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                              content: Text('Order tracking coming soon!')),
+                        // Navigate to order tracking or orders screen
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const OrdersScreen(),
+                          ),
                         );
                       },
                       style: OutlinedButton.styleFrom(
@@ -109,7 +112,7 @@ class OrderConfirmationScreen extends StatelessWidget {
                           borderRadius: BorderRadius.circular(12),
                         ),
                       ),
-                      child: const Text('Track Order'),
+                      child: const Text('View Orders'),
                     ),
                   ),
                   const SizedBox(width: 16),
@@ -148,14 +151,13 @@ class OrderConfirmationScreen extends StatelessWidget {
     required String text,
   }) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          Icon(icon, color: color),
-          const SizedBox(width: 12),
-          Expanded(child: Text(text)),
-        ],
-      ),
-    );
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          children: [
+            Icon(icon, color: color),
+            const SizedBox(width: 12),
+            Expanded(child: Text(text)),
+          ],
+        ));
   }
 }
